@@ -1,10 +1,18 @@
 # @techbana/device-type-capture
 
+[![npm](https://img.shields.io/npm/v/@techbana/device-type-capture)](https://www.npmjs.com/package/@techbana/device-type-capture)
+[![CI](https://github.com/manishekhawat/device-type-capture/actions/workflows/ci.yml/badge.svg)](https://github.com/manishekhawat/device-type-capture/actions/workflows/ci.yml)
+[![bundle size](https://img.shields.io/bundlephobia/minzip/@techbana/device-type-capture)](https://bundlephobia.com/package/@techbana/device-type-capture)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/manishekhawat/device-type-capture/badge)](https://scorecard.dev/viewer/?uri=github.com/manishekhawat/device-type-capture)
+[![license](https://img.shields.io/npm/l/@techbana/device-type-capture)](./LICENSE)
+
 Classify the user's device and network as **low-end**, **mid-range** or **high-end** from CPU cores, memory, effective connection type and Save-Data, so you can serve a lighter experience to constrained users, segment A/B tests, or gate features.
 
 - Works in the **browser**, in **web workers**, and on the **server** from Client Hints request headers.
 - Reports **device** and **network** tiers separately, plus a combined tier and a **confidence** level, and says `unknown` instead of guessing when a browser does not expose the signals.
 - Turns tiers and user preferences (Save-Data, reduced motion, reduced data) into concrete **hints**: image quality, image density, animations, autoplay, prefetch.
+- **Measures what users actually get**: long frames on the page can lower the tier as they happen.
+- **CSS-ready**: data attributes on `<html>`, with an inline script that sets them before the first paint.
 - Optional **GPU tier** (WebGL renderer name, or detect-gpu benchmarks) and **video decoding** checks (Media Capabilities).
 - **React**, **Vue** and **Svelte** bindings that are safe for server rendering, and helpers for **LaunchDarkly**, **Statsig** and **GrowthBook**.
 - Configurable thresholds, typed results, no runtime dependencies, ESM and CommonJS builds. About 3.3 KB minified and gzipped for `deviceTypeCapture` alone, 5 KB for the whole API.
@@ -72,6 +80,77 @@ const stop = onNetworkChange(({ tier }) => {
 ```
 
 The listener only fires where the Network Information API exists (Chromium-based browsers). Elsewhere `onNetworkChange` is a safe no-op.
+
+Mobile connections often flip between `3g` and `4g`. Two options keep the updates calm:
+
+```ts
+onNetworkChange(listener, {
+  delayMs: 3000, // report only once the network has been stable for 3 s
+  onlyWhenTierChanges: true // ignore changes that do not change a tier or hint
+})
+```
+
+The React, Vue and Svelte bindings and `bindToDocument` already only update when a tier or hint changes; give them `networkChangeDelayMs: 3000` for the delay as well.
+
+### CSS: tier attributes on the page
+
+`bindToDocument()` puts the decisions on `<html>` as data attributes and keeps them current, so plain CSS can adapt without any framework:
+
+```ts
+import { bindToDocument } from '@techbana/device-type-capture'
+
+bindToDocument({ unknownAs: 'mid-range' })
+```
+
+```css
+[data-device-animations='none'] *,
+[data-device-animations='reduced'] .decorative { animation: none; transition: none; }
+[data-device-tier='low-end'] .hero-video { display: none; }
+[data-device-image-quality='low'] .gallery { background-image: none; }
+```
+
+| Attribute                   | Value                                         |
+| --------------------------- | --------------------------------------------- |
+| `data-device-tier`          | combined tier                                 |
+| `data-device-hardware-tier` | hardware tier                                 |
+| `data-device-network-tier`  | network tier                                  |
+| `data-device-image-quality` | `low`, `medium` or `high`                     |
+| `data-device-animations`    | `none`, `reduced` or `full`                   |
+| `data-device-save-data`     | `true` or `false` (absent when unknown)       |
+| `data-device-reduced-motion`| `true` or `false` (absent when unknown)       |
+
+To avoid a flash of the full experience before your JavaScript runs, inline the same logic in the `<head>`: `getInlineScript()` returns a small dependency-free script (about 2 KB) that sets these attributes before the first paint. Render it on the server, for example:
+
+```ts
+const head = `<script>${getInlineScript({ unknownAs: 'mid-range' })}</script>`
+```
+
+The inline script uses the same thresholds and is tested against the library on every combination of signals, so the two always agree. With a Content Security Policy, allow it with a nonce or hash. `applyToDocument(result)` sets the attributes once from a result you already have; `prefix` changes the attribute names.
+
+### Measured performance (Chromium)
+
+CPU cores and memory are proxies. `createPerformanceMonitor()` measures what the page actually experiences: how much of the time the main thread is blocked by long frames (Long Animation Frames API, or Long Tasks as a fallback). A device that looks high-end but struggles, because of thermal throttling, background load or simply a heavy page, then shows up as low-end:
+
+```ts
+import { createPerformanceMonitor, deviceTypeCapture } from '@techbana/device-type-capture'
+
+const monitor = createPerformanceMonitor()
+// ...later
+const result = deviceTypeCapture({ observed: monitor.get() })
+// result.observed: { tier: 'low-end', supported: true, blockingRatio: 0.14, longFrames: 9, observedMs: 30000 }
+```
+
+A known measured tier **lowers** `tier` (it never raises a tier the signals decided) and **sets** it where the signals cannot decide, for example on Safari. The hints follow. By default the last 30 seconds count (including page load), the tier is `unknown` until 5 seconds have been observed, and the page is `low-end` when blocked at least 10% of the time and `mid-range` from 2%; all of these are options.
+
+The bindings, the store and `bindToDocument` re-evaluate when the measured tier changes:
+
+```ts
+const monitor = createPerformanceMonitor()
+const { tier } = useDeviceTier({ performanceMonitor: monitor })
+bindToDocument({ performanceMonitor: monitor })
+```
+
+Only Chromium-based browsers report long frames; elsewhere the monitor reports `supported: false` and `unknown`, and has no effect.
 
 ### Hints and user preferences
 
@@ -279,6 +358,7 @@ deviceTypeCapture({
 | `prefers-reduced-data`                  | Not yet                               | Not yet | Not yet |
 | GPU renderer name (`includeGpu`)        | Yes                                   | Yes     | Masked (`Apple GPU`) |
 | Media Capabilities (`video`)            | Yes                                   | Yes     | Yes    |
+| Measured performance (long frames)      | Yes                                   | No      | No     |
 
 So on Firefox and Safari a device with more than 2 cores is reported as `unknown` with `confidence: 'low'`. Choose what that means for you with `unknownAs`.
 
@@ -299,6 +379,8 @@ This table is checked on every pull request: the CI runs the built package in re
 | `toFlagAttributes`, `withLaunchDarklyAttributes`, `withStatsigAttributes`, `applyGrowthBookAttributes` | Feature-flag attributes. See [Feature flags](#feature-flags-and-ab-tests). |
 | `gpuFromDetectGpu(result)`                       | Convert a detect-gpu result for the `gpu` option.                                                 |
 | `createDeviceTierStore(options?)`                | The external store the framework bindings use.                                                    |
+| `createPerformanceMonitor(options?)`             | Measure main-thread blocking; pass `get()` as `observed`, or the monitor as `performanceMonitor`. |
+| `bindToDocument(options?)`, `applyToDocument(result)`, `getInlineScript(options?)` | Data attributes on `<html>` for CSS, and the pre-paint inline script. |
 | `useDeviceTier` (`/react`, `/vue`), `deviceTierStore` (`/svelte`) | Framework bindings. See [React](#react), [Vue](#vue), [Svelte](#svelte).      |
 | `parseUserAgent(ua)`, `detectBrowser(ua, uaData?)` | Browser name, version, platform and mobile flag, preferring User-Agent Client Hints.            |
 | `detectRuntime()`                                | `'browser'`, `'worker'` or `'server'`.                                                            |
@@ -313,6 +395,7 @@ Options for `deviceTypeCapture`:
 | `includeClientInfo` | `false`      | Also return `clientInfo` (user agent, language, platform, mobile, browser, screen size).          |
 | `includeGpu`        | `false`      | Also return `gpu` (WebGL renderer, vendor and a heuristic tier). Browser and worker only.        |
 | `gpu`               | none         | Use this GPU information instead of detecting it (e.g. from `gpuFromDetectGpu`).                 |
+| `observed`          | none         | A measurement from `createPerformanceMonitor().get()`; can lower or decide `tier`.               |
 | `matchMedia`        | global       | Use another `matchMedia`, for tests.                                                              |
 | `navigator`         | global       | Use another navigator-like object, for tests or iframes.                                          |
 | `screen`            | global       | Use another screen-like object.                                                                   |
@@ -332,6 +415,7 @@ By default the result contains only coarse capability data: core count, rounded 
 | Signals | CPU, memory, effective type, RTT, Save-Data, reduced motion and data, optional GPU name | GPU only | Effective type, Save-Data, CPU, memory, media decoding capabilities |
 | GPU method | Name heuristic, no network request; or detect-gpu via `gpuFromDetectGpu` | Benchmark data, loaded from a CDN by default or self-hosted | None |
 | Video | Media Capabilities, feeds the autoplay hint | None | Media Capabilities hook |
+| Measured performance | Long frames lower the tier as they happen | Benchmarks per GPU model | None |
 | Server side | Client Hints headers, SSR-safe bindings | Returns an `SSR` type | Initial values you pass in |
 | Frameworks | Any; React, Vue and Svelte bindings included | Any | React only |
 
