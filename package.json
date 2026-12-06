@@ -1,23 +1,25 @@
 {
   "name": "@techbana/device-type-capture",
   "version": "2.0.0",
-  "description": "This package helps identify and capture the device type (High/Medium/Low end based on connection quality, cpu, ram, saveData mode etc.) to give an option to use it for A/B test on client side, feature enable/disable etc.",
+  "description": "Classify the user's device and network as low-end, mid-range or high-end from CPU, memory, effective connection type and Save-Data, in the browser, in web workers or on the server from Client Hints. Built for adaptive loading, A/B tests and feature flags.",
   "main": "./lib/index.js",
   "module": "./lib/esm/index.js",
-  "types": "./lib/esm/index.d.ts",
+  "types": "./lib/index.d.ts",
   "scripts": {
-    "build": "npm run build:cjs && npm run build:esm",
-    "build:cjs": "tsc",
-    "build:esm": "tsc --module esnext --outDir lib/esm",
-    "prepare": "npm run build",
+    "clean": "node -e \"require('fs').rmSync('lib', { recursive: true, force: true })\"",
+    "build": "npm run clean && npm run build:cjs && npm run build:esm",
+    "build:cjs": "tsc -p tsconfig.json",
+    "build:esm": "tsc -p tsconfig.esm.json && node scripts/write-esm-package-json.cjs",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "test": "jest",
-    "packpackage": "cd lib && npm pack",
-    "semantic-release": "semantic-release",
-    "commit": "git-cz",
-    "pre-commit": "lint-staged",
-    "pre-push": "npm run test",
+    "test:coverage": "jest --coverage",
     "lint": "eslint --ext .ts,.tsx .",
-    "lint:fix": "eslint --ext .ts,.tsx . --fix"
+    "lint:fix": "eslint --ext .ts,.tsx . --fix",
+    "format": "prettier --write .",
+    "prepare": "husky install",
+    "prepublishOnly": "npm run build",
+    "semantic-release": "semantic-release",
+    "commit": "git-cz"
   },
   "repository": {
     "type": "git",
@@ -25,13 +27,15 @@
   },
   "keywords": [
     "device",
-    "type",
     "tier",
-    "capture",
-    "connection",
-    "network",
-    "browser",
-    "clientinfo"
+    "device-tier",
+    "adaptive-loading",
+    "network-information",
+    "client-hints",
+    "save-data",
+    "performance",
+    "feature-flags",
+    "ab-testing"
   ],
   "author": "@manishekhawat",
   "license": "MIT",
@@ -75,10 +79,26 @@
     "lib/**/*"
   ],
   "lint-staged": {
-    "**/*.{ts,tsx}": [
-      "eslint --ext .ts,.tsx . --fix",
-      "prettier --write --ignore-unknown",
-      "git add ."
+    "*.{ts,tsx}": [
+      "eslint --fix",
+      "prettier --write"
     ]
+  },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./lib/esm/index.d.ts",
+        "default": "./lib/esm/index.js"
+      },
+      "require": {
+        "types": "./lib/index.d.ts",
+        "default": "./lib/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18"
   }
 }

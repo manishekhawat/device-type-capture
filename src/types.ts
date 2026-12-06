@@ -1,0 +1,195 @@
+/** Overall capability class. `unknown` means there was not enough signal to decide. */
+export type Tier = 'low-end' | 'mid-range' | 'high-end' | 'unknown'
+
+/** Short form of {@link Tier}, kept for backwards compatibility with v1/v2. */
+export type TierLevel = 'L' | 'M' | 'H' | 'unknown'
+
+/** How many of the key signals (CPU cores, memory, network) were available. */
+export type Confidence = 'high' | 'medium' | 'low' | 'none'
+
+/**
+ * Where the code ran. On `server` the global `navigator` describes the
+ * server, not the user, so it is never read.
+ */
+export type Runtime = 'browser' | 'worker' | 'server'
+
+/** Values of `NetworkInformation.effectiveType` / the `ECT` client hint. */
+export type EffectiveType = 'slow-2g' | '2g' | '3g' | '4g'
+
+export type BrowserName =
+  | 'Chrome'
+  | 'Chromium'
+  | 'Edge'
+  | 'Firefox'
+  | 'Safari'
+  | 'Opera'
+  | 'Samsung Internet'
+  | 'Brave'
+  | 'IE'
+  | 'Unknown'
+
+export type Platform =
+  | 'Windows'
+  | 'macOS'
+  | 'iOS'
+  | 'Android'
+  | 'ChromeOS'
+  | 'Linux'
+  | 'Unknown'
+
+/** The raw inputs the classifier works from. `null` means "not available". */
+export interface Signals {
+  /** Logical CPU cores (`navigator.hardwareConcurrency`). */
+  cores: number | null
+  /** Approximate RAM in GB (`navigator.deviceMemory`, Chromium only, rounded). */
+  memoryGB: number | null
+  effectiveType: EffectiveType | null
+  /** Round-trip time estimate in ms. */
+  rtt: number | null
+  /** Downlink estimate in Mbit/s. */
+  downlink: number | null
+  /** The user has asked the browser to reduce data usage. */
+  saveData: boolean | null
+}
+
+export interface DeviceThresholds {
+  /** A device with this many cores or fewer is low-end. Default 2. */
+  lowMaxCores: number
+  /** A device with this much memory (GB) or less is low-end. Default 2. */
+  lowMaxMemoryGB: number
+  /** High-end needs at least this many cores... Default 4. */
+  highMinCores: number
+  /** ...and at least this much memory (GB). Default 6, i.e. Chrome's 8 GB bucket. */
+  highMinMemoryGB: number
+}
+
+export interface NetworkThresholds {
+  /** Effective types treated as a low-end network. Default `['slow-2g', '2g']`. */
+  lowEffectiveTypes: EffectiveType[]
+  /** Effective types treated as a high-end network. Default `['4g']`. */
+  highEffectiveTypes: EffectiveType[]
+  /** When only RTT is known: at or above this (ms) is low-end. Default 1400. */
+  lowMinRtt: number
+  /** When only RTT is known: at or below this (ms) is high-end. Default 270. */
+  highMaxRtt: number
+  /** Treat Save-Data as a low-end network. Default `true`. */
+  saveDataIsLow: boolean
+}
+
+export interface Thresholds {
+  device: DeviceThresholds
+  network: NetworkThresholds
+}
+
+export interface ThresholdOverrides {
+  device?: Partial<DeviceThresholds>
+  network?: Partial<NetworkThresholds>
+}
+
+export interface Classification {
+  /** Combined tier: the lower of device and network when both are known. */
+  tier: Tier
+  tierLevel: TierLevel
+  /** Hardware only (CPU and memory). Stable for the device. */
+  deviceTier: Tier
+  /** Network only (effective type, RTT, Save-Data). Can change at any time. */
+  networkTier: Tier
+  confidence: Confidence
+}
+
+/** Shape of `NetworkInformation` that this library reads. */
+export interface NetworkInformationLike {
+  effectiveType?: string
+  rtt?: number
+  downlink?: number
+  saveData?: boolean
+  addEventListener?: (type: 'change', listener: () => void) => void
+  removeEventListener?: (type: 'change', listener: () => void) => void
+}
+
+export interface UserAgentBrand {
+  brand: string
+  version: string
+}
+
+/** Shape of `NavigatorUAData` (User-Agent Client Hints) that this library reads. */
+export interface UserAgentDataLike {
+  brands?: UserAgentBrand[]
+  mobile?: boolean
+  platform?: string
+}
+
+/** Shape of `Navigator` that this library reads. Every field is optional. */
+export interface NavigatorLike {
+  userAgent?: string
+  language?: string
+  hardwareConcurrency?: number
+  deviceMemory?: number
+  connection?: NetworkInformationLike
+  userAgentData?: UserAgentDataLike
+}
+
+export interface ScreenLike {
+  width?: number
+  height?: number
+}
+
+export interface ClientInfo {
+  userAgent: string | null
+  language: string | null
+  platform: Platform
+  mobile: boolean | null
+  browserName: BrowserName
+  /** Full version where the user agent exposes it, otherwise the major version. */
+  browserVersion: string | null
+  screenWidth: number | null
+  screenHeight: number | null
+}
+
+export interface TierDetails {
+  cpu: number | null
+  ram: number | null
+  connection: EffectiveType | null
+  connectionRTT: number | null
+  connectionDownlink: number | null
+  saveDataMode: boolean | null
+}
+
+export interface DeviceTypeCaptureResult extends Classification {
+  runtime: Runtime
+  /** Milliseconds since the epoch when the capture ran. */
+  timestamp: number
+  tierDetails: TierDetails
+  /** Only present when `includeClientInfo: true` was passed. */
+  clientInfo?: ClientInfo
+}
+
+export interface DeviceTypeCaptureOptions {
+  /** Override any of the default thresholds. */
+  thresholds?: ThresholdOverrides
+  /**
+   * Also return user agent, language, platform and screen size. Off by
+   * default because these fields together are a fingerprinting surface.
+   */
+  includeClientInfo?: boolean
+  /**
+   * Report this tier instead of `unknown` in `tier`/`tierLevel`
+   * (for example `'mid-range'`). `deviceTier` and `networkTier` stay raw.
+   */
+  unknownAs?: Exclude<Tier, 'unknown'>
+  /** Use this navigator instead of the global one (tests, iframes, workers). */
+  navigator?: NavigatorLike
+  /** Use this screen instead of the global one. */
+  screen?: ScreenLike
+  /** Clock used for `timestamp`. Defaults to `Date.now`. */
+  now?: () => number
+}
+
+/** Fetch `Headers`, or a plain object such as Node's `IncomingHttpHeaders`. */
+export type HeadersLike =
+  | HeaderGetter
+  | Record<string, string | string[] | undefined>
+
+export interface HeaderGetter {
+  get: (name: string) => string | null
+}

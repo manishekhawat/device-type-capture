@@ -2,15 +2,14 @@ module.exports = {
   env: {
     browser: true,
     es2021: true,
-    node: true,
+    node: true
   },
-  extends: "standard-with-typescript",
-  overrides: [],
+  extends: 'standard-with-typescript',
   parserOptions: {
-    ecmaVersion: "latest",
-    sourceType: "module",
-    project: "./tsconfig.json",
+    ecmaVersion: 'latest',
+    sourceType: 'module',
+    project: './tsconfig.json'
   },
-  ignorePatterns: ["**/*.d.ts", "**/*.test.ts"],
-  rules: {},
-};
+  ignorePatterns: ['lib/', 'coverage/', '**/*.d.ts', 'src/tests/'],
+  rules: {}
+}
