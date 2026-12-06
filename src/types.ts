@@ -155,14 +155,55 @@ export interface TierDetails {
   saveDataMode: boolean | null
 }
 
+/** User preferences that should shape the experience regardless of tier. */
+export interface UserPreferences {
+  /** `prefers-reduced-motion: reduce`. `null` when it cannot be read. */
+  reducedMotion: boolean | null
+  /** `prefers-reduced-data: reduce`. `null` when it cannot be read. */
+  reducedData: boolean | null
+}
+
+export interface GpuInfo {
+  /** WebGL renderer string, e.g. `ANGLE (Apple, ANGLE Metal Renderer: Apple M2, ...)`. */
+  renderer: string | null
+  vendor: string | null
+  /**
+   * Heuristic tier from the renderer name: software renderers and old
+   * mobile GPUs are low-end, discrete and recent Apple/flagship mobile
+   * GPUs are high-end, masked names (Safari reports "Apple GPU") are unknown.
+   */
+  tier: Tier
+}
+
+export type ImageQuality = 'low' | 'medium' | 'high'
+
+export type AnimationLevel = 'none' | 'reduced' | 'full'
+
+/** Concrete suggestions derived from the tiers and user preferences. */
+export interface Hints {
+  imageQuality: ImageQuality
+  /** Highest image pixel density worth sending (1x, 2x or 3x). */
+  maxImageDensity: 1 | 2 | 3
+  animations: AnimationLevel
+  autoplayVideo: boolean
+  /** Prefetch likely next pages and below-the-fold assets. */
+  prefetch: boolean
+}
+
 export interface DeviceTypeCaptureResult extends Classification {
   runtime: Runtime
   /** Milliseconds since the epoch when the capture ran. */
   timestamp: number
   tierDetails: TierDetails
+  preferences: UserPreferences
+  hints: Hints
+  /** Only present when `includeGpu: true` was passed and WebGL is available. */
+  gpu?: GpuInfo
   /** Only present when `includeClientInfo: true` was passed. */
   clientInfo?: ClientInfo
 }
+
+export type MatchMedia = (query: string) => { matches: boolean }
 
 export interface DeviceTypeCaptureOptions {
   /** Override any of the default thresholds. */
@@ -177,8 +218,16 @@ export interface DeviceTypeCaptureOptions {
    * (for example `'mid-range'`). `deviceTier` and `networkTier` stay raw.
    */
   unknownAs?: Exclude<Tier, 'unknown'>
+  /**
+   * Also detect the GPU through WebGL and return `gpu`. Off by default: it
+   * creates a WebGL context (a few milliseconds, cached after the first
+   * call) and the renderer name is a fingerprinting surface.
+   */
+  includeGpu?: boolean
   /** Use this navigator instead of the global one (tests, iframes, workers). */
   navigator?: NavigatorLike
+  /** Use this `matchMedia` instead of the global one. */
+  matchMedia?: MatchMedia
   /** Use this screen instead of the global one. */
   screen?: ScreenLike
   /** Clock used for `timestamp`. Defaults to `Date.now`. */

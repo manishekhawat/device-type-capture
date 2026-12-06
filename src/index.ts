@@ -1,11 +1,15 @@
+import { detectGpu } from './gpu.js'
+import { NO_PREFERENCES, preferencesFromMatchMedia } from './preferences.js'
 import { buildClientInfo, buildResult } from './result.js'
 import { EMPTY_SIGNALS, signalsFromNavigator } from './signals.js'
 import type {
   DeviceTypeCaptureOptions,
   DeviceTypeCaptureResult,
+  MatchMedia,
   NavigatorLike,
   Runtime,
-  ScreenLike
+  ScreenLike,
+  UserPreferences
 } from './types.js'
 
 interface GlobalLike {
@@ -13,6 +17,7 @@ interface GlobalLike {
   document?: unknown
   navigator?: NavigatorLike
   screen?: ScreenLike
+  matchMedia?: MatchMedia
   WorkerGlobalScope?: unknown
 }
 
@@ -27,6 +32,20 @@ export const detectRuntime = (): Runtime => {
   if (g.window !== undefined && g.document !== undefined) return 'browser'
   if (g.WorkerGlobalScope !== undefined) return 'worker'
   return 'server'
+}
+
+const resolvePreferences = (
+  options: DeviceTypeCaptureOptions,
+  runtime: Runtime
+): UserPreferences => {
+  if (options.matchMedia !== undefined) {
+    return preferencesFromMatchMedia(options.matchMedia)
+  }
+  const g = globals()
+  if (runtime !== 'browser' || typeof g.matchMedia !== 'function') {
+    return { ...NO_PREFERENCES }
+  }
+  return preferencesFromMatchMedia((query) => g.matchMedia?.(query) ?? { matches: false })
 }
 
 const resolveNavigator = (
@@ -51,8 +70,11 @@ export const deviceTypeCapture = (
   const runtime = detectRuntime()
   const nav = resolveNavigator(options, runtime)
   const signals = nav !== undefined ? signalsFromNavigator(nav) : EMPTY_SIGNALS
+  const preferences = resolvePreferences(options, runtime)
+  const gpu =
+    options.includeGpu === true && runtime !== 'server' ? detectGpu() : null
   if (options.includeClientInfo !== true || nav === undefined) {
-    return buildResult(signals, runtime, options)
+    return buildResult(signals, runtime, options, { preferences, gpu })
   }
   const screen =
     options.screen ?? (runtime === 'browser' ? globals().screen : undefined)
@@ -62,7 +84,11 @@ export const deviceTypeCapture = (
     userAgentData: nav.userAgentData,
     screen
   })
-  return buildResult(signals, runtime, options, clientInfo)
+  return buildResult(signals, runtime, options, {
+    preferences,
+    gpu,
+    clientInfo
+  })
 }
 
 /**
@@ -94,8 +120,14 @@ export const onNetworkChange = (
 export {
   ACCEPT_CH,
   deviceTypeCaptureFromHeaders,
+  preferencesFromHeaders,
   signalsFromHeaders
 } from './headers.js'
+export type { HeadersOptions } from './headers.js'
+export { classifyGpu, detectGpu } from './gpu.js'
+export { getHints } from './hints.js'
+export type { HintsInput } from './hints.js'
+export { preferencesFromMatchMedia } from './preferences.js'
 export {
   DEFAULT_THRESHOLDS,
   classifyDevice,
@@ -115,7 +147,12 @@ export type {
   DeviceTypeCaptureOptions,
   DeviceTypeCaptureResult,
   EffectiveType,
+  GpuInfo,
   HeaderGetter,
+  Hints,
+  ImageQuality,
+  AnimationLevel,
+  MatchMedia,
   HeadersLike,
   NavigatorLike,
   NetworkInformationLike,
@@ -130,5 +167,6 @@ export type {
   TierDetails,
   TierLevel,
   UserAgentBrand,
-  UserAgentDataLike
+  UserAgentDataLike,
+  UserPreferences
 } from './types.js'

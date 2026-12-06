@@ -75,6 +75,14 @@ describe('deviceTypeCaptureFromHeaders', () => {
       confidence: 'medium',
       runtime: 'server',
       timestamp: 42,
+      preferences: { reducedMotion: null, reducedData: null },
+      hints: {
+        imageQuality: 'high',
+        maxImageDensity: 3,
+        animations: 'full',
+        autoplayVideo: true,
+        prefetch: true
+      },
       tierDetails: {
         cpu: null,
         ram: 8,
@@ -124,8 +132,26 @@ describe('deviceTypeCaptureFromHeaders', () => {
     expect(result.clientInfo?.browserName).toBe('Unknown')
   })
 
+  test('reads the reduced-motion hint', () => {
+    const reduce = deviceTypeCaptureFromHeaders({
+      'sec-ch-prefers-reduced-motion': 'reduce'
+    })
+    expect(reduce.preferences.reducedMotion).toBe(true)
+    expect(reduce.hints.animations).toBe('none')
+    const noPreference = deviceTypeCaptureFromHeaders({
+      'Sec-CH-Prefers-Reduced-Motion': 'no-preference'
+    })
+    expect(noPreference.preferences.reducedMotion).toBe(false)
+  })
+
   test('ACCEPT_CH lists the hints this library reads', () => {
-    for (const hint of ['Device-Memory', 'ECT', 'RTT', 'Downlink']) {
+    for (const hint of [
+      'Device-Memory',
+      'ECT',
+      'RTT',
+      'Downlink',
+      'Sec-CH-Prefers-Reduced-Motion'
+    ]) {
       expect(ACCEPT_CH.split(', ')).toContain(hint)
     }
   })

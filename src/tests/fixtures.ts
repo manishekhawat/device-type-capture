@@ -1,4 +1,4 @@
-import type { NavigatorLike } from '../index.js'
+import type { NavigatorLike, NetworkInformationLike } from '../index.js'
 
 export const UA = {
   chromeWindows:
@@ -86,5 +86,30 @@ export const withGlobals = (overrides: Globals, fn: () => void): void => {
         Object.defineProperty(g, key, descriptor)
       }
     }
+  }
+}
+
+/** A Network Information object whose changes the test controls. */
+export class FakeConnection implements NetworkInformationLike {
+  effectiveType = '4g'
+  rtt = 50
+  private readonly listeners = new Set<() => void>()
+
+  addEventListener (_type: 'change', listener: () => void): void {
+    this.listeners.add(listener)
+  }
+
+  removeEventListener (_type: 'change', listener: () => void): void {
+    this.listeners.delete(listener)
+  }
+
+  get listenerCount (): number {
+    return this.listeners.size
+  }
+
+  change (effectiveType: string, rtt: number): void {
+    this.effectiveType = effectiveType
+    this.rtt = rtt
+    this.listeners.forEach((listener) => listener())
   }
 }
