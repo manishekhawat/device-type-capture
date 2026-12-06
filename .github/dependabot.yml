@@ -4,6 +4,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # semantic-release 26 requires Node 26.13+, and releases run on Node 24
+      # (npm trusted publishing). Revisit when the release job moves to Node 26.
+      - dependency-name: semantic-release
+        update-types: [version-update:semver-major]
     groups:
       dev-dependencies:
         dependency-type: development
