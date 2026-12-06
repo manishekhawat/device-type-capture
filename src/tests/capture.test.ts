@@ -1,11 +1,8 @@
 import { describe, expect, test } from '@jest/globals'
 import { detectRuntime, deviceTypeCapture, onNetworkChange } from '../index.js'
-import type {
-  DeviceTypeCaptureResult,
-  NavigatorLike,
-  NetworkInformationLike
-} from '../index.js'
+import type { DeviceTypeCaptureResult, NavigatorLike } from '../index.js'
 import {
+  FakeConnection,
   UA,
   highEndChrome,
   lowEndAndroid,
@@ -34,6 +31,14 @@ describe('deviceTypeCapture with an injected navigator', () => {
       confidence: 'high',
       runtime: 'server',
       timestamp: 1234,
+      preferences: { reducedMotion: null, reducedData: null },
+      hints: {
+        imageQuality: 'high',
+        maxImageDensity: 3,
+        animations: 'full',
+        autoplayVideo: true,
+        prefetch: true
+      },
       tierDetails: {
         cpu: 8,
         ram: 8,
@@ -165,30 +170,6 @@ describe('runtime detection', () => {
     )
   })
 })
-
-class FakeConnection implements NetworkInformationLike {
-  effectiveType = '4g'
-  rtt = 50
-  private readonly listeners = new Set<() => void>()
-
-  addEventListener (_type: 'change', listener: () => void): void {
-    this.listeners.add(listener)
-  }
-
-  removeEventListener (_type: 'change', listener: () => void): void {
-    this.listeners.delete(listener)
-  }
-
-  get listenerCount (): number {
-    return this.listeners.size
-  }
-
-  change (effectiveType: string, rtt: number): void {
-    this.effectiveType = effectiveType
-    this.rtt = rtt
-    this.listeners.forEach((listener) => listener())
-  }
-}
 
 describe('onNetworkChange', () => {
   test('reports a fresh result on every change until unsubscribed', () => {

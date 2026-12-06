@@ -7,7 +7,8 @@ import type {
   HeadersLike,
   Signals,
   UserAgentBrand,
-  UserAgentDataLike
+  UserAgentDataLike,
+  UserPreferences
 } from './types.js'
 
 /**
@@ -15,7 +16,8 @@ import type {
  * browsers include memory and network hints on later requests. Also send
  * `Vary` with the same list if responses differ by tier and are cached.
  */
-export const ACCEPT_CH = 'Sec-CH-Device-Memory, Device-Memory, ECT, RTT, Downlink'
+export const ACCEPT_CH =
+  'Sec-CH-Device-Memory, Device-Memory, ECT, RTT, Downlink, Sec-CH-Prefers-Reduced-Motion'
 
 const isHeaderGetter = (headers: HeadersLike): headers is HeaderGetter =>
   typeof (headers as Partial<HeaderGetter>).get === 'function'
@@ -78,17 +80,32 @@ export const signalsFromHeaders = (headers: HeadersLike): Signals => {
   }
 }
 
+/** Reads `Sec-CH-Prefers-Reduced-Motion` (sent after an `Accept-CH` opt-in). */
+export const preferencesFromHeaders = (headers: HeadersLike): UserPreferences => {
+  const motion = readHeader(headers, 'Sec-CH-Prefers-Reduced-Motion')
+    ?.trim()
+    .toLowerCase()
+  let reducedMotion: boolean | null = null
+  if (motion === 'reduce') reducedMotion = true
+  else if (motion === 'no-preference') reducedMotion = false
+  return { reducedMotion, reducedData: null }
+}
+
 /**
  * Server-side capture from an incoming request, for SSR and edge
  * middleware. Accepts Fetch `Headers` or Node's `req.headers`.
  */
 export const deviceTypeCaptureFromHeaders = (
   headers: HeadersLike,
-  options: Omit<DeviceTypeCaptureOptions, 'navigator' | 'screen'> = {}
+  options: Omit<
+    DeviceTypeCaptureOptions,
+    'navigator' | 'screen' | 'matchMedia' | 'includeGpu'
+  > = {}
 ): DeviceTypeCaptureResult => {
   const signals = signalsFromHeaders(headers)
+  const preferences = preferencesFromHeaders(headers)
   if (options.includeClientInfo !== true) {
-    return buildResult(signals, 'server', options)
+    return buildResult(signals, 'server', options, { preferences })
   }
   const language = readHeader(headers, 'Accept-Language')
     ?.split(',')[0]
@@ -99,5 +116,5 @@ export const deviceTypeCaptureFromHeaders = (
     language: language === '' ? undefined : language,
     userAgentData: userAgentDataFromHeaders(headers)
   })
-  return buildResult(signals, 'server', options, clientInfo)
+  return buildResult(signals, 'server', options, { preferences, clientInfo })
 }

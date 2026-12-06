@@ -1,15 +1,19 @@
 import { classifySignals } from './classify.js'
 import { detectBrowser } from './user-agent.js'
+import { getHints } from './hints.js'
+import { NO_PREFERENCES } from './preferences.js'
+import { toPositiveNumber } from './signals.js'
 import type {
   ClientInfo,
   DeviceTypeCaptureOptions,
   DeviceTypeCaptureResult,
+  GpuInfo,
   Runtime,
   ScreenLike,
   Signals,
-  UserAgentDataLike
+  UserAgentDataLike,
+  UserPreferences
 } from './types.js'
-import { toPositiveNumber } from './signals.js'
 
 export interface ClientInfoSource {
   userAgent?: string
@@ -33,17 +37,34 @@ export const buildClientInfo = (source: ClientInfoSource): ClientInfo => {
   }
 }
 
+export interface ResultExtras {
+  preferences?: UserPreferences
+  gpu?: GpuInfo | null
+  clientInfo?: ClientInfo
+}
+
 export const buildResult = (
   signals: Signals,
   runtime: Runtime,
   options: DeviceTypeCaptureOptions,
-  clientInfo?: ClientInfo
+  extras: ResultExtras = {}
 ): DeviceTypeCaptureResult => {
   const now = options.now ?? Date.now
+  const classification = classifySignals(signals, options)
+  const preferences = extras.preferences ?? { ...NO_PREFERENCES }
+  const gpu = extras.gpu ?? undefined
   const result: DeviceTypeCaptureResult = {
-    ...classifySignals(signals, options),
+    ...classification,
     runtime,
     timestamp: now(),
+    preferences,
+    hints: getHints({
+      tier: classification.tier,
+      networkTier: classification.networkTier,
+      saveData: signals.saveData,
+      preferences,
+      gpuTier: gpu?.tier
+    }),
     tierDetails: {
       cpu: signals.cores,
       ram: signals.memoryGB,
@@ -53,6 +74,7 @@ export const buildResult = (
       saveDataMode: signals.saveData
     }
   }
-  if (clientInfo !== undefined) result.clientInfo = clientInfo
+  if (gpu !== undefined) result.gpu = gpu
+  if (extras.clientInfo !== undefined) result.clientInfo = extras.clientInfo
   return result
 }
