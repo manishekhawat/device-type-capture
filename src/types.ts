@@ -1,3 +1,5 @@
+import type { ObservedPerformance } from './observed.js'
+
 /** Overall capability class. `unknown` means there was not enough signal to decide. */
 export type Tier = 'low-end' | 'mid-range' | 'high-end' | 'unknown'
 
@@ -240,6 +242,12 @@ export interface DeviceTypeCaptureResult extends Classification {
   gpu?: GpuInfo
   /** Only present on results from `deviceTypeCaptureAsync`. */
   video?: VideoCapabilities
+  /**
+   * Present when `observed` was passed (for example from
+   * `createPerformanceMonitor`). A known observed tier lowers `tier` if the
+   * page is struggling, and sets it where the signals could not.
+   */
+  observed?: ObservedPerformance
   /** Only present when `includeClientInfo: true` was passed. */
   clientInfo?: ClientInfo
 }
@@ -270,6 +278,8 @@ export interface DeviceTypeCaptureOptions {
    * result of detect-gpu converted with `gpuFromDetectGpu`.
    */
   gpu?: GpuInfo
+  /** A measurement from `createPerformanceMonitor().get()`. See `DeviceTypeCaptureResult.observed`. */
+  observed?: ObservedPerformance
   /** Use this navigator instead of the global one (tests, iframes, workers). */
   navigator?: NavigatorLike
   /** Use this `matchMedia` instead of the global one. */

@@ -5,7 +5,7 @@ import {
   withVideoCapabilities
 } from './video.js'
 import { NO_PREFERENCES, preferencesFromMatchMedia } from './preferences.js'
-import { buildClientInfo, buildResult } from './result.js'
+import { buildClientInfo, buildResult, sameDecision } from './result.js'
 import { EMPTY_SIGNALS, signalsFromNavigator } from './signals.js'
 import type {
   DeviceTypeCaptureOptions,
@@ -125,6 +125,21 @@ export const deviceTypeCaptureAsync = async (
   return withVideoCapabilities(result, video)
 }
 
+export interface NetworkChangeOptions extends DeviceTypeCaptureOptions {
+  /**
+   * Wait until the network has stopped changing for this many milliseconds
+   * before reporting, so a connection that flips between 3g and 4g does not
+   * cause a burst of updates. Default 0 (report every change at once).
+   */
+  delayMs?: number
+  /**
+   * Only report when a decision changes: `tier`, `deviceTier`,
+   * `networkTier` or `hints`. Changes in raw values such as RTT alone are
+   * then ignored. Default `false`.
+   */
+  onlyWhenTierChanges?: boolean
+}
+
 /**
  * Call `listener` with a fresh result whenever the browser reports a
  * network change. Returns a function that stops listening. Where the
@@ -133,20 +148,41 @@ export const deviceTypeCaptureAsync = async (
  */
 export const onNetworkChange = (
   listener: (result: DeviceTypeCaptureResult) => void,
-  options: DeviceTypeCaptureOptions = {}
+  options: NetworkChangeOptions = {}
 ): (() => void) => {
-  const connection = resolveNavigator(options, detectRuntime())?.connection
+  const { delayMs = 0, onlyWhenTierChanges = false, ...captureOptions } =
+    options
+  const connection = resolveNavigator(
+    captureOptions,
+    detectRuntime()
+  )?.connection
   if (
     connection === undefined ||
     typeof connection.addEventListener !== 'function'
   ) {
     return () => undefined
   }
+  let last = onlyWhenTierChanges ? deviceTypeCapture(captureOptions) : undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const report = (): void => {
+    timer = undefined
+    const result = deviceTypeCapture(captureOptions)
+    if (last !== undefined && sameDecision(last, result)) return
+    if (onlyWhenTierChanges) last = result
+    listener(result)
+  }
   const handler = (): void => {
-    listener(deviceTypeCapture(options))
+    if (delayMs <= 0) {
+      report()
+      return
+    }
+    if (timer !== undefined) clearTimeout(timer)
+    timer = setTimeout(report, delayMs)
   }
   connection.addEventListener('change', handler)
   return () => {
+    if (timer !== undefined) clearTimeout(timer)
     connection.removeEventListener?.('change', handler)
   }
 }
@@ -182,6 +218,28 @@ export type {
 export { gpuFromDetectGpu } from './detect-gpu.js'
 export type { DetectGpuResultLike } from './detect-gpu.js'
 export { createDeviceTierStore } from './store.js'
+export {
+  createPerformanceMonitor,
+  DEFAULT_OBSERVED_THRESHOLDS
+} from './observed.js'
+export type {
+  ObservedPerformance,
+  ObservedThresholds,
+  PerformanceMonitor,
+  PerformanceMonitorOptions,
+  PerformanceObserverLike
+} from './observed.js'
+export {
+  applyToDocument,
+  bindToDocument,
+  documentAttributes,
+  getInlineScript
+} from './document.js'
+export type {
+  AttributeTarget,
+  DocumentAttributeOptions,
+  InlineScriptOptions
+} from './document.js'
 export type { DeviceTierStore, DeviceTierStoreOptions } from './store.js'
 export type { HintsInput } from './hints.js'
 export { preferencesFromMatchMedia } from './preferences.js'

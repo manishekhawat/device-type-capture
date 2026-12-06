@@ -1,4 +1,4 @@
-import { classifySignals } from './classify.js'
+import { classifySignals, combineTiers, toTierLevel } from './classify.js'
 import { detectBrowser } from './user-agent.js'
 import { getHints } from './hints.js'
 import { NO_PREFERENCES } from './preferences.js'
@@ -11,6 +11,7 @@ import type {
   Runtime,
   ScreenLike,
   Signals,
+  Tier,
   UserAgentDataLike,
   UserPreferences
 } from './types.js'
@@ -37,6 +38,26 @@ export const buildClientInfo = (source: ClientInfoSource): ClientInfo => {
   }
 }
 
+/** True when two results lead to the same decisions. */
+export const sameDecision = (
+  a: DeviceTypeCaptureResult,
+  b: DeviceTypeCaptureResult
+): boolean =>
+  a.tier === b.tier &&
+  a.deviceTier === b.deviceTier &&
+  a.networkTier === b.networkTier &&
+  JSON.stringify(a.hints) === JSON.stringify(b.hints)
+
+/**
+ * Fold a measured tier into the combined tier: it lowers a tier the page
+ * is not living up to, and fills in a tier the signals could not decide.
+ */
+const withObservedTier = (tier: Tier, observed: Tier): Tier => {
+  if (observed === 'unknown') return tier
+  if (tier === 'unknown') return observed
+  return combineTiers(tier, observed)
+}
+
 export interface ResultExtras {
   preferences?: UserPreferences
   gpu?: GpuInfo | null
@@ -50,7 +71,19 @@ export const buildResult = (
   extras: ResultExtras = {}
 ): DeviceTypeCaptureResult => {
   const now = options.now ?? Date.now
-  const classification = classifySignals(signals, options)
+  const classification = classifySignals(signals, {
+    thresholds: options.thresholds
+  })
+  if (options.observed !== undefined) {
+    classification.tier = withObservedTier(
+      classification.tier,
+      options.observed.tier
+    )
+  }
+  if (classification.tier === 'unknown' && options.unknownAs !== undefined) {
+    classification.tier = options.unknownAs
+  }
+  classification.tierLevel = toTierLevel(classification.tier)
   const preferences = extras.preferences ?? { ...NO_PREFERENCES }
   const gpu = extras.gpu ?? undefined
   const result: DeviceTypeCaptureResult = {
@@ -75,6 +108,7 @@ export const buildResult = (
     }
   }
   if (gpu !== undefined) result.gpu = gpu
+  if (options.observed !== undefined) result.observed = options.observed
   if (extras.clientInfo !== undefined) result.clientInfo = extras.clientInfo
   return result
 }

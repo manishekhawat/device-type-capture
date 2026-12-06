@@ -7,10 +7,10 @@ const zlib = require('zlib')
 
 const dir = path.join(__dirname, '..', 'lib', 'esm')
 const BUDGETS = {
-  'index.js': 10.5 * 1024,
-  'react.js': 10.75 * 1024,
-  'vue.js': 10.75 * 1024,
-  'svelte.js': 10.75 * 1024
+  'index.js': 14.25 * 1024,
+  'react.js': 14.5 * 1024,
+  'vue.js': 14.5 * 1024,
+  'svelte.js': 14.5 * 1024
 }
 
 const gzipSize = (files) =>
