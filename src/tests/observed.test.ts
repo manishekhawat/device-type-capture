@@ -22,13 +22,13 @@ const fakeObserver = (
   observed: Array<{ type: string, buffered?: boolean }>
   disconnected: () => boolean
 } => {
-  let callback: ((list: { getEntries: () => Entry[] }) => void) | undefined
+  let deliver: ((list: { getEntries: () => Entry[] }) => void) | undefined
   const observed: Array<{ type: string, buffered?: boolean }> = []
   let disconnected = false
   class Observer {
     static supportedEntryTypes = supported
     constructor (cb: (list: { getEntries: () => Entry[] }) => void) {
-      callback = cb
+      deliver = cb
     }
 
     observe (options: { type: string, buffered?: boolean }): void {
@@ -41,7 +41,7 @@ const fakeObserver = (
   }
   return {
     Observer,
-    emit: (entries) => callback?.({ getEntries: () => entries }),
+    emit: (entries) => deliver?.({ getEntries: () => entries }),
     observed,
     disconnected: () => disconnected
   }
