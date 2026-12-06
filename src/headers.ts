@@ -91,16 +91,18 @@ export const preferencesFromHeaders = (headers: HeadersLike): UserPreferences =>
   return { reducedMotion, reducedData: null }
 }
 
+/** Options that only apply in a browser are not accepted for headers. */
+type BrowserOnly = 'navigator' | 'screen' | 'matchMedia' | 'includeGpu'
+
+export type HeadersOptions = Omit<DeviceTypeCaptureOptions, BrowserOnly>
+
 /**
  * Server-side capture from an incoming request, for SSR and edge
  * middleware. Accepts Fetch `Headers` or Node's `req.headers`.
  */
 export const deviceTypeCaptureFromHeaders = (
   headers: HeadersLike,
-  options: Omit<
-    DeviceTypeCaptureOptions,
-    'navigator' | 'screen' | 'matchMedia' | 'includeGpu'
-  > = {}
+  options: HeadersOptions = {}
 ): DeviceTypeCaptureResult => {
   const signals = signalsFromHeaders(headers)
   const preferences = preferencesFromHeaders(headers)

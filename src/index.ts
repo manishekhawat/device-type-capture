@@ -123,6 +123,7 @@ export {
   preferencesFromHeaders,
   signalsFromHeaders
 } from './headers.js'
+export type { HeadersOptions } from './headers.js'
 export { classifyGpu, detectGpu } from './gpu.js'
 export { getHints } from './hints.js'
 export type { HintsInput } from './hints.js'
