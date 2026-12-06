@@ -1,0 +1,142 @@
+// Runs the built ES module in real Chromium, Firefox and WebKit (in a page
+// and in a web worker) to check what each engine actually exposes.
+// Usage: npm run build && npm run test:browser
+// Limit engines with BROWSERS=chromium,firefox (default: all three).
+import { createServer } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { join, normalize } from 'node:path'
+import { after, before, describe, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { chromium, firefox, webkit } from 'playwright'
+
+const root = join(import.meta.dirname ?? new URL('.', import.meta.url).pathname, '..', '..')
+const engines = { chromium, firefox, webkit }
+const wanted = (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(',')
+
+const page = `<!doctype html><script type="module">
+import { deviceTypeCapture } from '/lib/esm/index.js'
+window.capture = (options) => deviceTypeCapture(options)
+window.fromWorker = new Promise((resolve) => {
+  const worker = new Worker('/worker.js', { type: 'module' })
+  worker.onmessage = (event) => resolve(event.data)
+})
+window.ready = true
+</script>`
+
+const worker = `import { deviceTypeCapture } from '/lib/esm/index.js'
+postMessage(deviceTypeCapture({ includeClientInfo: true, includeGpu: true }))`
+
+let server
+let origin
+
+before(async () => {
+  server = createServer(async (req, res) => {
+    const path = new URL(req.url, 'http://x').pathname
+    if (path === '/') {
+      res.setHeader('content-type', 'text/html')
+      return res.end(page)
+    }
+    if (path === '/worker.js') {
+      res.setHeader('content-type', 'text/javascript')
+      return res.end(worker)
+    }
+    const file = normalize(join(root, path))
+    if (!file.startsWith(join(root, 'lib'))) {
+      res.statusCode = 404
+      return res.end()
+    }
+    try {
+      res.setHeader('content-type', 'text/javascript')
+      res.end(await readFile(file))
+    } catch {
+      res.statusCode = 404
+      res.end()
+    }
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  origin = `http://127.0.0.1:${server.address().port}/`
+})
+
+after(() => server?.close())
+
+const expectedBrowser = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'Safari' }
+
+for (const name of wanted) {
+  describe(name, () => {
+    let browser
+    let tab
+
+    before(async () => {
+      browser = await engines[name].launch()
+      tab = await browser.newPage()
+      await tab.goto(origin)
+      await tab.waitForFunction(() => window.ready === true)
+    })
+
+    after(() => browser?.close())
+
+    test('page: runtime, signals and client info', async () => {
+      const result = await tab.evaluate(() =>
+        window.capture({ includeClientInfo: true, includeGpu: true })
+      )
+      assert.equal(result.runtime, 'browser')
+      assert.ok(result.tierDetails.cpu > 0, 'cores are exposed everywhere')
+      assert.equal(result.clientInfo.browserName, expectedBrowser[name])
+      if (name === 'chromium') {
+        assert.ok(result.tierDetails.ram > 0, 'Chromium exposes memory')
+        assert.notEqual(result.tierDetails.connection, null)
+        assert.notEqual(result.networkTier, 'unknown')
+      } else {
+        assert.equal(result.tierDetails.ram, null)
+        assert.equal(result.tierDetails.connection, null)
+        assert.equal(result.networkTier, 'unknown')
+        if (result.tierDetails.cpu > 2) {
+          // The fix for v2's silent "mid-range" on Firefox and Safari.
+          assert.equal(result.deviceTier, 'unknown')
+          assert.equal(result.confidence, 'low')
+        }
+      }
+      // No engine ships prefers-reduced-data yet.
+      assert.equal(result.preferences.reducedData, null)
+      assert.ok(result.gpu === undefined || typeof result.gpu.tier === 'string')
+    })
+
+    test('page: reduced motion is read and drives the hints', async () => {
+      await tab.emulateMedia({ reducedMotion: 'reduce' })
+      const reduced = await tab.evaluate(() => window.capture())
+      assert.equal(reduced.preferences.reducedMotion, true)
+      assert.equal(reduced.hints.animations, 'none')
+      await tab.emulateMedia({ reducedMotion: 'no-preference' })
+      const normal = await tab.evaluate(() => window.capture())
+      assert.equal(normal.preferences.reducedMotion, false)
+    })
+
+    test('web worker: reads the user device, no screen or media queries', async () => {
+      const result = await tab.evaluate(() => window.fromWorker)
+      assert.equal(result.runtime, 'worker')
+      assert.ok(result.tierDetails.cpu > 0)
+      assert.equal(result.clientInfo.screenWidth, null)
+      assert.equal(result.preferences.reducedMotion, null)
+    })
+
+    if (name === 'chromium') {
+      test('network throttling fires onNetworkChange', async () => {
+        await tab.evaluate(async () => {
+          const { onNetworkChange } = await import('/lib/esm/index.js')
+          window.changes = []
+          onNetworkChange((r) => window.changes.push(r.networkTier))
+        })
+        const cdp = await tab.context().newCDPSession(tab)
+        await cdp.send('Network.enable')
+        await cdp.send('Network.emulateNetworkConditions', {
+          offline: false,
+          latency: 2000,
+          downloadThroughput: (50 * 1024) / 8,
+          uploadThroughput: (20 * 1024) / 8
+        })
+        await tab.waitForFunction(() => window.changes.length > 0)
+        assert.equal(await tab.evaluate(() => window.changes.at(-1)), 'low-end')
+      })
+    }
+  })
+}

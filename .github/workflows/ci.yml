@@ -37,14 +37,36 @@ jobs:
         run: npm run typecheck
       - name: Build
         run: npm run build
+      - name: Bundle size budget
+        run: npm run size
       - name: Test with coverage
         run: npm run test:coverage
       - name: Check the package contents
         run: npm pack --dry-run
 
+  browsers:
+    name: Real browsers (Chromium, Firefox, WebKit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Install browsers
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Build
+        run: npm run build
+      - name: Browser tests
+        run: npm run test:browser
+
   release:
     name: Release
-    needs: quality
+    needs: [quality, browsers]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     concurrency:
