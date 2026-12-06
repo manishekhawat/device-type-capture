@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "main": "../lib/vue.js",
+  "module": "../lib/esm/vue.js",
+  "types": "../lib/vue.d.ts",
+  "sideEffects": false
+}

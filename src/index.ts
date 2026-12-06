@@ -1,4 +1,9 @@
 import { detectGpu } from './gpu.js'
+import {
+  DEFAULT_VIDEO_QUERY,
+  queryVideoCapabilities,
+  withVideoCapabilities
+} from './video.js'
 import { NO_PREFERENCES, preferencesFromMatchMedia } from './preferences.js'
 import { buildClientInfo, buildResult } from './result.js'
 import { EMPTY_SIGNALS, signalsFromNavigator } from './signals.js'
@@ -9,7 +14,8 @@ import type {
   NavigatorLike,
   Runtime,
   ScreenLike,
-  UserPreferences
+  UserPreferences,
+  VideoQuery
 } from './types.js'
 
 interface GlobalLike {
@@ -71,8 +77,10 @@ export const deviceTypeCapture = (
   const nav = resolveNavigator(options, runtime)
   const signals = nav !== undefined ? signalsFromNavigator(nav) : EMPTY_SIGNALS
   const preferences = resolvePreferences(options, runtime)
-  const gpu =
-    options.includeGpu === true && runtime !== 'server' ? detectGpu() : null
+  let gpu = options.gpu ?? null
+  if (gpu === null && options.includeGpu === true && runtime !== 'server') {
+    gpu = detectGpu()
+  }
   if (options.includeClientInfo !== true || nav === undefined) {
     return buildResult(signals, runtime, options, { preferences, gpu })
   }
@@ -89,6 +97,32 @@ export const deviceTypeCapture = (
     gpu,
     clientInfo
   })
+}
+
+export interface AsyncCaptureOptions extends DeviceTypeCaptureOptions {
+  /**
+   * The video to check with Media Capabilities. Defaults to 1080p30 H.264
+   * at 5 Mbit/s; pass `false` to skip the check.
+   */
+  video?: VideoQuery | false
+}
+
+/**
+ * Like `deviceTypeCapture`, plus asynchronous signals: currently Media
+ * Capabilities, which adds `video` and turns autoplay off for video that
+ * would not decode smoothly. Never rejects.
+ */
+export const deviceTypeCaptureAsync = async (
+  options: AsyncCaptureOptions = {}
+): Promise<DeviceTypeCaptureResult> => {
+  const result = deviceTypeCapture(options)
+  if (options.video === false) return result
+  const nav = resolveNavigator(options, detectRuntime())
+  const video = await queryVideoCapabilities(
+    nav?.mediaCapabilities,
+    options.video ?? DEFAULT_VIDEO_QUERY
+  )
+  return withVideoCapabilities(result, video)
 }
 
 /**
@@ -125,7 +159,30 @@ export {
 } from './headers.js'
 export type { HeadersOptions } from './headers.js'
 export { classifyGpu, detectGpu } from './gpu.js'
-export { getHints } from './hints.js'
+export { getHints, hintsFor } from './hints.js'
+export {
+  DEFAULT_VIDEO_QUERY,
+  queryVideoCapabilities,
+  withVideoCapabilities
+} from './video.js'
+export {
+  applyGrowthBookAttributes,
+  toFlagAttributes,
+  withLaunchDarklyAttributes,
+  withStatsigAttributes
+} from './flags.js'
+export type {
+  FlagAttributeOptions,
+  FlagAttributes,
+  GrowthBookLike,
+  LaunchDarklyContextLike,
+  LaunchDarklyOptions,
+  StatsigUserLike
+} from './flags.js'
+export { gpuFromDetectGpu } from './detect-gpu.js'
+export type { DetectGpuResultLike } from './detect-gpu.js'
+export { createDeviceTierStore } from './store.js'
+export type { DeviceTierStore, DeviceTierStoreOptions } from './store.js'
 export type { HintsInput } from './hints.js'
 export { preferencesFromMatchMedia } from './preferences.js'
 export {
@@ -139,6 +196,7 @@ export { detectBrowser, parseUserAgent } from './user-agent.js'
 export type { BrowserInfo } from './user-agent.js'
 export { signalsFromNavigator } from './signals.js'
 export type {
+  AnimationLevel,
   BrowserName,
   Classification,
   ClientInfo,
@@ -149,11 +207,13 @@ export type {
   EffectiveType,
   GpuInfo,
   HeaderGetter,
+  HeadersLike,
   Hints,
   ImageQuality,
-  AnimationLevel,
   MatchMedia,
-  HeadersLike,
+  MediaCapabilitiesInfoLike,
+  MediaCapabilitiesLike,
+  MediaDecodingConfigurationLike,
   NavigatorLike,
   NetworkInformationLike,
   NetworkThresholds,
@@ -161,12 +221,14 @@ export type {
   Runtime,
   ScreenLike,
   Signals,
-  Thresholds,
   ThresholdOverrides,
+  Thresholds,
   Tier,
   TierDetails,
   TierLevel,
   UserAgentBrand,
   UserAgentDataLike,
-  UserPreferences
+  UserPreferences,
+  VideoCapabilities,
+  VideoQuery
 } from './types.js'

@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "main": "../lib/svelte.js",
+  "module": "../lib/esm/svelte.js",
+  "types": "../lib/svelte.d.ts",
+  "sideEffects": false
+}
