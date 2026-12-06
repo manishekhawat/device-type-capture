@@ -60,7 +60,7 @@
     "react-dom": "^19.3.1",
     "semantic-release": "^25.0.9",
     "ts-jest": "^29.4.15",
-    "typescript": "~6.0",
+    "typescript": "~7.0",
     "vue": "^3.5.47"
   },
   "config": {
