@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "main": "../lib/react.js",
+  "module": "../lib/esm/react.js",
+  "types": "../lib/react.d.ts",
+  "sideEffects": false
+}
