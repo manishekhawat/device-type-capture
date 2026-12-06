@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [20, 22, 24]
+        node: [22, 24]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,25 +76,30 @@ jobs:
       contents: write # create the GitHub release and tag
       issues: write # comment on released issues
       pull-requests: write # comment on released pull requests
-      id-token: write # npm provenance
+      id-token: write # npm trusted publishing and provenance
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      # Node 24 ships npm 11.5.1+, which trusted publishing needs. No
+      # registry-url: setup-node would then set NODE_AUTH_TOKEN, which
+      # overrides the OIDC exchange.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org/
+          node-version: 24
           cache: npm
       - name: Install
         run: npm ci
       - name: Verify dependency signatures
         run: npm audit signatures
       - name: Release
+        # npm trusted publishing (OIDC) is used once this repository and
+        # workflow are configured as the package's trusted publisher on
+        # npmjs.com; until then npm falls back to NPM_TOKEN. After the first
+        # trusted release, delete the NPM_TOKEN secret and this line.
+        # Provenance is generated automatically either way.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_CONFIG_PROVENANCE: true
         run: npm run semantic-release

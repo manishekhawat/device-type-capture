@@ -127,6 +127,7 @@ export interface NavigatorLike {
   deviceMemory?: number
   connection?: NetworkInformationLike
   userAgentData?: UserAgentDataLike
+  mediaCapabilities?: MediaCapabilitiesLike
 }
 
 export interface ScreenLike {
@@ -167,6 +168,8 @@ export interface GpuInfo {
   /** WebGL renderer string, e.g. `ANGLE (Apple, ANGLE Metal Renderer: Apple M2, ...)`. */
   renderer: string | null
   vendor: string | null
+  /** Estimated frame rate, when the GPU info came from detect-gpu benchmarks. */
+  fps?: number
   /**
    * Heuristic tier from the renderer name: software renderers and old
    * mobile GPUs are low-end, discrete and recent Apple/flagship mobile
@@ -190,6 +193,42 @@ export interface Hints {
   prefetch: boolean
 }
 
+/** Result of `navigator.mediaCapabilities.decodingInfo()`; `null` when unknown. */
+export interface VideoCapabilities {
+  supported: boolean | null
+  smooth: boolean | null
+  powerEfficient: boolean | null
+}
+
+/** The video you intend to play, as Media Capabilities describes it. */
+export interface VideoQuery {
+  /** MIME type with codecs, e.g. `video/mp4; codecs="avc1.640028"`. */
+  contentType: string
+  width: number
+  height: number
+  /** Bits per second. */
+  bitrate: number
+  framerate: number
+}
+
+export interface MediaDecodingConfigurationLike {
+  type: 'file' | 'media-source'
+  video: VideoQuery
+}
+
+export interface MediaCapabilitiesInfoLike {
+  supported: boolean
+  smooth: boolean
+  powerEfficient: boolean
+}
+
+/** Shape of `navigator.mediaCapabilities` that this library reads. */
+export interface MediaCapabilitiesLike {
+  decodingInfo: (
+    configuration: MediaDecodingConfigurationLike
+  ) => Promise<MediaCapabilitiesInfoLike>
+}
+
 export interface DeviceTypeCaptureResult extends Classification {
   runtime: Runtime
   /** Milliseconds since the epoch when the capture ran. */
@@ -197,8 +236,10 @@ export interface DeviceTypeCaptureResult extends Classification {
   tierDetails: TierDetails
   preferences: UserPreferences
   hints: Hints
-  /** Only present when `includeGpu: true` was passed and WebGL is available. */
+  /** Present with `includeGpu: true` (and WebGL), or when `gpu` was passed in. */
   gpu?: GpuInfo
+  /** Only present on results from `deviceTypeCaptureAsync`. */
+  video?: VideoCapabilities
   /** Only present when `includeClientInfo: true` was passed. */
   clientInfo?: ClientInfo
 }
@@ -224,6 +265,11 @@ export interface DeviceTypeCaptureOptions {
    * call) and the renderer name is a fingerprinting surface.
    */
   includeGpu?: boolean
+  /**
+   * Use this GPU information instead of detecting it, for example the
+   * result of detect-gpu converted with `gpuFromDetectGpu`.
+   */
+  gpu?: GpuInfo
   /** Use this navigator instead of the global one (tests, iframes, workers). */
   navigator?: NavigatorLike
   /** Use this `matchMedia` instead of the global one. */

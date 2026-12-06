@@ -14,8 +14,9 @@ const engines = { chromium, firefox, webkit }
 const wanted = (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(',')
 
 const page = `<!doctype html><script type="module">
-import { deviceTypeCapture } from '/lib/esm/index.js'
+import { deviceTypeCapture, deviceTypeCaptureAsync } from '/lib/esm/index.js'
 window.capture = (options) => deviceTypeCapture(options)
+window.captureAsync = (options) => deviceTypeCaptureAsync(options)
 window.fromWorker = new Promise((resolve) => {
   const worker = new Worker('/worker.js', { type: 'module' })
   worker.onmessage = (event) => resolve(event.data)
@@ -109,6 +110,24 @@ for (const name of wanted) {
       await tab.emulateMedia({ reducedMotion: 'no-preference' })
       const normal = await tab.evaluate(() => window.capture())
       assert.equal(normal.preferences.reducedMotion, false)
+    })
+
+    test('page: Media Capabilities answers for a common video', async () => {
+      const result = await tab.evaluate(() =>
+        window.captureAsync({
+          video: {
+            contentType: 'video/webm; codecs="vp8"',
+            width: 640,
+            height: 360,
+            bitrate: 500000,
+            framerate: 30
+          }
+        })
+      )
+      for (const field of ['supported', 'smooth', 'powerEfficient']) {
+        assert.equal(typeof result.video[field], 'boolean', field)
+      }
+      assert.equal(typeof result.hints.autoplayVideo, 'boolean')
     })
 
     test('web worker: reads the user device, no screen or media queries', async () => {

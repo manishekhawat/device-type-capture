@@ -1,19 +1,27 @@
 # Roadmap
 
-Ideas under consideration, roughly in priority order. Open an issue to discuss any of them, or to suggest something else.
+Ideas under consideration. Open an issue to discuss any of them, or to suggest something else.
 
 ## Next
 
-- **Feature-flag helpers.** Small adapters that pass `tier`, `deviceTier` and `networkTier` as user attributes to LaunchDarkly, Statsig and GrowthBook, with a documented attribute naming scheme.
-- **Media Capabilities signal.** Use `navigator.mediaCapabilities.decodingInfo()` to report whether video at a given resolution decodes smoothly and power-efficiently, and feed it into the `autoplayVideo` hint.
-- **Token-free publishing.** Move releases from an `NPM_TOKEN` secret to npm trusted publishing (OIDC).
-- **Toolchain refresh.** ESLint 9 flat config, current typescript-eslint and TypeScript, and clearing the Dependabot alerts in development dependencies.
+- **Published threshold presets.** Collect calibrated thresholds from sites that follow the [calibration guide](./docs/calibrating-thresholds.md) and publish presets per audience type, with the data behind them.
+- **Upstream advisories.** The remaining `npm audit` findings are in development tooling only: a copy of npm bundled inside `@semantic-release/npm`, and an older `glob` used by Jest's coverage tooling. Both clear when those packages update; Dependabot will propose the updates.
+- **Remove the `NPM_TOKEN` fallback** once the first release through npm trusted publishing has succeeded.
 
 ## Later
 
-- **Calibrated thresholds.** Publish guidance (and possibly presets) for thresholds based on real-user data, for example matching tiers to Core Web Vitals outcomes.
-- **Benchmark-based GPU option.** An optional integration with detect-gpu for pages where GPU frame rates matter.
-- **More framework bindings.** A Vue composable and a Svelte store on top of `createDeviceTierStore`.
+- **More framework bindings.** Solid and Angular signals on top of `createDeviceTierStore`.
+- **Video hints per format.** Check several video formats in one call and suggest the best one to serve.
+
+## Done
+
+- Feature-flag helpers for LaunchDarkly, Statsig and GrowthBook, with a documented attribute naming scheme.
+- Media Capabilities signal (`deviceTypeCaptureAsync`), feeding the autoplay hint.
+- npm trusted publishing (OIDC) for releases, with provenance.
+- Toolchain refresh: ESLint 10 flat config with neostandard, TypeScript 6.0, Jest 30, Husky 9, semantic-release 25; a fresh lockfile cleared most Dependabot alerts.
+- Calibration guide for thresholds based on real-user data and Core Web Vitals.
+- detect-gpu integration (`gpuFromDetectGpu` and the `gpu` option).
+- Vue composable and Svelte store.
 
 ## Decided against
 

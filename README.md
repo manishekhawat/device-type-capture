@@ -5,8 +5,9 @@ Classify the user's device and network as **low-end**, **mid-range** or **high-e
 - Works in the **browser**, in **web workers**, and on the **server** from Client Hints request headers.
 - Reports **device** and **network** tiers separately, plus a combined tier and a **confidence** level, and says `unknown` instead of guessing when a browser does not expose the signals.
 - Turns tiers and user preferences (Save-Data, reduced motion, reduced data) into concrete **hints**: image quality, image density, animations, autoplay, prefetch.
-- Optional **GPU tier** from the WebGL renderer, and a **React hook** that is safe for server rendering.
-- Configurable thresholds, typed results, no runtime dependencies, ESM and CommonJS builds, about 4 KB minified and gzipped for the whole API.
+- Optional **GPU tier** (WebGL renderer name, or detect-gpu benchmarks) and **video decoding** checks (Media Capabilities).
+- **React**, **Vue** and **Svelte** bindings that are safe for server rendering, and helpers for **LaunchDarkly**, **Statsig** and **GrowthBook**.
+- Configurable thresholds, typed results, no runtime dependencies, ESM and CommonJS builds. About 3.3 KB minified and gzipped for `deviceTypeCapture` alone, 5 KB for the whole API.
 - Privacy-aware: identifying fields (user agent, language, screen, GPU name) are opt-in.
 
 ## Installation
@@ -97,6 +98,21 @@ User preferences always win over the tier: Save-Data or `prefers-reduced-data` g
 
 A low-end network also turns off autoplay and prefetch, and a low-end GPU (with `includeGpu`) reduces animations.
 
+### Video playback (Media Capabilities)
+
+Whether a video will play smoothly depends on the codec and resolution, not just the device tier. `deviceTypeCaptureAsync` asks the browser and adds `video` to the result; `hints.autoplayVideo` turns off if the video would not decode smoothly:
+
+```ts
+import { deviceTypeCaptureAsync } from '@techbana/device-type-capture'
+
+const result = await deviceTypeCaptureAsync({
+  video: { contentType: 'video/webm; codecs="vp09.00.10.08"', width: 1920, height: 1080, bitrate: 4_000_000, framerate: 30 }
+})
+// result.video: { supported: true, smooth: true, powerEfficient: true }
+```
+
+Describe the video you actually serve; without `video`, it checks 1080p30 H.264 at 5 Mbit/s. It never rejects: where Media Capabilities is missing (servers, very old browsers) the fields are `null`. `queryVideoCapabilities` and `withVideoCapabilities` are exported for custom flows.
+
 ### GPU tier (opt-in)
 
 ```ts
@@ -104,7 +120,20 @@ const { gpu } = deviceTypeCapture({ includeGpu: true })
 // { renderer: 'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, ...)', vendor: '...', tier: 'high-end' }
 ```
 
-The tier is a heuristic from the WebGL renderer name: software renderers and old mobile GPUs are `low-end`, discrete desktop GPUs, Apple silicon and recent flagship mobile GPUs are `high-end`, anything else recognisable is `mid-range`, and masked names (Safari reports `Apple GPU`) are `unknown`. It is reported separately and does not change `tier`. Creating a WebGL context costs a few milliseconds, so the result is cached. For frame-rate benchmarks per GPU model, use [detect-gpu](https://github.com/pmndrs/detect-gpu) (see the comparison below).
+The tier is a heuristic from the WebGL renderer name: software renderers and old mobile GPUs are `low-end`, discrete desktop GPUs, Apple silicon and recent flagship mobile GPUs are `high-end`, anything else recognisable is `mid-range`, and masked names (Safari reports `Apple GPU`) are `unknown`. It is reported separately and does not change `tier`. Creating a WebGL context costs a few milliseconds, so the result is cached.
+
+For frame-rate benchmarks per GPU model, use [detect-gpu](https://github.com/pmndrs/detect-gpu) and pass its result in; it then drives the GPU tier and hints instead of the name heuristic:
+
+```ts
+import { getGPUTier } from 'detect-gpu'
+import { deviceTypeCapture, gpuFromDetectGpu } from '@techbana/device-type-capture'
+
+const gpu = gpuFromDetectGpu(await getGPUTier())
+const result = deviceTypeCapture({ gpu })
+// result.gpu: { renderer: 'apple m2', vendor: null, tier: 'high-end', fps: 120 }
+```
+
+detect-gpu tiers 0 and 1 map to `low-end`, 2 to `mid-range` and 3 to `high-end`; results it could not benchmark (server rendering, benchmark download failed) become `unknown`.
 
 ### React
 
@@ -126,7 +155,34 @@ It re-renders when the network changes and is built on `useSyncExternalStore`, s
 const { tier } = useDeviceTier({ serverResult })
 ```
 
-Options are read on the first render only. `createDeviceTierStore()` exposes the same store for other frameworks that use the `subscribe`/`getSnapshot` contract.
+Options are read on the first render only.
+
+### Vue
+
+```ts
+import { computed } from 'vue'
+import { useDeviceTier } from '@techbana/device-type-capture/vue'
+
+const device = useDeviceTier({ unknownAs: 'mid-range' })
+const quality = computed(() => device.value.hints.imageQuality)
+```
+
+`useDeviceTier` returns a shallow ref that updates when the network changes and stops listening when the component or effect scope is disposed. Vue 3.2+ is an optional peer dependency. For server-rendered apps (Nuxt, Vue SSR) pass `ssr: true`, so hydration matches the server and the real result is applied after mounting; `serverResult` works as in React.
+
+### Svelte
+
+```svelte
+<script>
+  import { deviceTierStore } from '@techbana/device-type-capture/svelte'
+  const device = deviceTierStore({ unknownAs: 'mid-range' })
+</script>
+
+{#if $device.hints.autoplayVideo}<HeroVideo />{:else}<HeroImage />{/if}
+```
+
+A standard readable store (Svelte 3 to 5) with no dependency on Svelte. The network listener only runs while the store has subscribers; on the server it emits the server result once.
+
+`createDeviceTierStore()` (main entry point) exposes the store these bindings share, for any other framework that uses a `subscribe`/`getSnapshot` contract.
 
 ### On the server (SSR, edge middleware)
 
@@ -150,15 +206,42 @@ Client Hints are only sent over HTTPS, mostly by Chromium-based browsers, and us
 
 ### Feature flags and A/B tests
 
-Pass the tier to your flagging tool as a user attribute, and decide what an `unknown` device should get:
+`toFlagAttributes(result)` turns a result into flat attributes with a fixed naming scheme, and the helpers add them to each tool's user or context object:
+
+| Attribute              | Value                                        |
+| ---------------------- | -------------------------------------------- |
+| `deviceTier`           | combined tier (`result.tier`)                |
+| `deviceHardwareTier`   | hardware tier (`result.deviceTier`)          |
+| `deviceNetworkTier`    | network tier                                 |
+| `deviceTierConfidence` | `high`, `medium`, `low` or `none`            |
+| `deviceSaveData`       | Save-Data (boolean)                          |
+| `deviceReducedMotion`  | prefers-reduced-motion (boolean)             |
+| `deviceReducedData`    | prefers-reduced-data (boolean)               |
+| `deviceGpuTier`        | GPU tier, when `includeGpu` or `gpu` is used |
+
+Values that are unknown (`null`) are left out rather than sent. Pass `{ prefix: '' }` for bare names (`tier`, `hardwareTier`, ...) or any other prefix.
 
 ```ts
-const { tier } = deviceTypeCapture({ unknownAs: 'mid-range' })
+import {
+  deviceTypeCapture,
+  withLaunchDarklyAttributes,
+  withStatsigAttributes,
+  applyGrowthBookAttributes
+} from '@techbana/device-type-capture'
 
-flags.identify({ key: userId, custom: { deviceTier: tier } })
+const device = deviceTypeCapture({ unknownAs: 'mid-range' })
+
+// LaunchDarkly: single-kind or multi-kind contexts (contextKind defaults to 'user')
+await ldClient.identify(withLaunchDarklyAttributes({ kind: 'user', key: userId }, device))
+
+// Statsig: merged into user.custom
+await statsig.updateUserAsync(withStatsigAttributes({ userID: userId }, device))
+
+// GrowthBook: merged into the instance's attributes
+await applyGrowthBookAttributes(growthbook, device)
 ```
 
-Use `deviceTier` rather than `tier` for anything that should stay stable across a session, because the network part changes as users move between networks.
+The helpers only shape plain objects, so the package has no dependency on any of these SDKs. Target on `deviceHardwareTier` for anything that should stay stable across a session, because the network part changes as users move between networks.
 
 ## How the tier is decided
 
@@ -173,7 +256,7 @@ The combined `tier` is the **lower** of the two when both are known, because eit
 
 `confidence` counts the key signals available: CPU cores, memory and network (`high` = all three, `medium` = two, `low` = one, `none`).
 
-Every threshold can be changed:
+Every threshold can be changed. To choose thresholds from your own users' Core Web Vitals, see [Calibrating thresholds with real-user data](./docs/calibrating-thresholds.md).
 
 ```ts
 deviceTypeCapture({
@@ -195,6 +278,7 @@ deviceTypeCapture({
 | `prefers-reduced-motion`                | Yes                                   | Yes     | Yes    |
 | `prefers-reduced-data`                  | Not yet                               | Not yet | Not yet |
 | GPU renderer name (`includeGpu`)        | Yes                                   | Yes     | Masked (`Apple GPU`) |
+| Media Capabilities (`video`)            | Yes                                   | Yes     | Yes    |
 
 So on Firefox and Safari a device with more than 2 cores is reported as `unknown` with `confidence: 'low'`. Choose what that means for you with `unknownAs`.
 
@@ -211,7 +295,11 @@ This table is checked on every pull request: the CI runs the built package in re
 | `getHints(input)`                                | Hints from a tier, network tier, Save-Data, preferences and optional GPU tier. Pure.              |
 | `classifyGpu(renderer)`, `detectGpu()`           | GPU tier from a renderer string, or detect it through WebGL (cached; `null` without WebGL).        |
 | `preferencesFromMatchMedia(matchMedia)`, `preferencesFromHeaders(headers)` | Reduced motion and reduced data from media queries or Client Hints.       |
-| `useDeviceTier(options?)`, `createDeviceTierStore(options?)` | From `@techbana/device-type-capture/react`. See [React](#react).                        |
+| `deviceTypeCaptureAsync(options?)`               | `deviceTypeCapture` plus Media Capabilities (`video`). Never rejects.                             |
+| `toFlagAttributes`, `withLaunchDarklyAttributes`, `withStatsigAttributes`, `applyGrowthBookAttributes` | Feature-flag attributes. See [Feature flags](#feature-flags-and-ab-tests). |
+| `gpuFromDetectGpu(result)`                       | Convert a detect-gpu result for the `gpu` option.                                                 |
+| `createDeviceTierStore(options?)`                | The external store the framework bindings use.                                                    |
+| `useDeviceTier` (`/react`, `/vue`), `deviceTierStore` (`/svelte`) | Framework bindings. See [React](#react), [Vue](#vue), [Svelte](#svelte).      |
 | `parseUserAgent(ua)`, `detectBrowser(ua, uaData?)` | Browser name, version, platform and mobile flag, preferring User-Agent Client Hints.            |
 | `detectRuntime()`                                | `'browser'`, `'worker'` or `'server'`.                                                            |
 | `DEFAULT_THRESHOLDS`, `ACCEPT_CH`                | The default thresholds, and the `Accept-CH` value to send from a server.                          |
@@ -224,6 +312,7 @@ Options for `deviceTypeCapture`:
 | `unknownAs`         | none         | Report this tier instead of `unknown` in `tier` and `tierLevel`. `deviceTier` and `networkTier` stay raw. |
 | `includeClientInfo` | `false`      | Also return `clientInfo` (user agent, language, platform, mobile, browser, screen size).          |
 | `includeGpu`        | `false`      | Also return `gpu` (WebGL renderer, vendor and a heuristic tier). Browser and worker only.        |
+| `gpu`               | none         | Use this GPU information instead of detecting it (e.g. from `gpuFromDetectGpu`).                 |
 | `matchMedia`        | global       | Use another `matchMedia`, for tests.                                                              |
 | `navigator`         | global       | Use another navigator-like object, for tests or iframes.                                          |
 | `screen`            | global       | Use another screen-like object.                                                                   |
@@ -241,11 +330,12 @@ By default the result contains only coarse capability data: core count, rounded 
 | --- | --- | --- | --- |
 | Answers | Device, network and combined tier, confidence, hints | GPU tier 0 to 3 and estimated fps | Raw signals, one hook each |
 | Signals | CPU, memory, effective type, RTT, Save-Data, reduced motion and data, optional GPU name | GPU only | Effective type, Save-Data, CPU, memory, media decoding capabilities |
-| GPU method | Name heuristic, no network request | Benchmark data, loaded from a CDN by default or self-hosted | None |
-| Server side | Client Hints headers, SSR-safe hook | Returns an `SSR` type | Initial values you pass in |
-| Frameworks | Any; React hook included | Any | React only |
+| GPU method | Name heuristic, no network request; or detect-gpu via `gpuFromDetectGpu` | Benchmark data, loaded from a CDN by default or self-hosted | None |
+| Video | Media Capabilities, feeds the autoplay hint | None | Media Capabilities hook |
+| Server side | Client Hints headers, SSR-safe bindings | Returns an `SSR` type | Initial values you pass in |
+| Frameworks | Any; React, Vue and Svelte bindings included | Any | React only |
 
-They combine well: use detect-gpu when GPU frame rates matter (3D, WebGL-heavy pages), and this package for the overall decision of how much to load.
+They combine well: use detect-gpu when GPU frame rates matter (3D, WebGL-heavy pages) and pass its result in with `gpuFromDetectGpu`, and let this package make the overall decision of how much to load.
 
 ## Upgrading from v2
 

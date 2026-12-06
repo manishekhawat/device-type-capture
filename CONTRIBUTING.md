@@ -37,11 +37,11 @@ If you have a question about @techbana/device-type-capture (not a bug report) pl
 
 ### Running the tests
 
-- Use Node.js 20 or later.
-- Run `npm install`. This also installs the Git hooks (lint and format on commit; type check and tests on push).
+- Use Node.js 22 or later.
+- Run `npm install`. This also installs the Git hooks (lint with auto-fix on commit; type check and tests on push).
 - `npm run build` builds the CommonJS and ES module outputs into `lib/`.
 - `npm test` runs the unit tests; `npm run test:coverage` also enforces the coverage threshold.
-- `npm run lint`, `npm run typecheck` and `npm run size` (bundle-size budget) run the same checks as CI.
+- `npm run lint`, `npm run typecheck` and `npm run size` (bundle-size budget) run the same checks as CI. Code style is [neostandard](https://github.com/neostandard/neostandard); `npm run lint:fix` fixes most style issues.
 - `npm run test:browser` runs the built package in real Chromium, Firefox and WebKit. Run `npm run build` and `npx playwright install chromium firefox webkit` first; set `BROWSERS=chromium` to test one engine.
 - Commit with `npm run commit` (or a [Conventional Commits](https://www.conventionalcommits.org/) message by hand). semantic-release uses these messages to pick the next version and write the release notes, so `fix:` makes a patch release, `feat:` a minor release, and a `BREAKING CHANGE:` footer a major release.
 
