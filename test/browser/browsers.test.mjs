@@ -14,9 +14,10 @@ const engines = { chromium, firefox, webkit }
 const wanted = (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(',')
 
 const page = `<!doctype html><script type="module">
-import { deviceTypeCapture, deviceTypeCaptureAsync } from '/lib/esm/index.js'
-window.capture = (options) => deviceTypeCapture(options)
-window.captureAsync = (options) => deviceTypeCaptureAsync(options)
+import * as dtc from '/lib/esm/index.js'
+window.dtc = dtc
+window.capture = (options) => dtc.deviceTypeCapture(options)
+window.captureAsync = (options) => dtc.deviceTypeCaptureAsync(options)
 window.fromWorker = new Promise((resolve) => {
   const worker = new Worker('/worker.js', { type: 'module' })
   worker.onmessage = (event) => resolve(event.data)
@@ -128,6 +129,58 @@ for (const name of wanted) {
         assert.equal(typeof result.video[field], 'boolean', field)
       }
       assert.equal(typeof result.hints.autoplayVideo, 'boolean')
+    })
+
+    test('page: the inline script agrees with the library', async () => {
+      const { fromScript, fromLibrary } = await tab.evaluate(() => {
+        const el = document.documentElement
+        for (const name of [...el.getAttributeNames()]) {
+          if (name.startsWith('data-device-')) el.removeAttribute(name)
+        }
+        // eslint-disable-next-line no-new-func
+        new Function(window.dtc.getInlineScript())()
+        const read = () =>
+          Object.fromEntries(
+            el.getAttributeNames()
+              .filter((n) => n.startsWith('data-device-'))
+              .map((n) => [n, el.getAttribute(n)])
+          )
+        const fromScript = read()
+        window.dtc.applyToDocument(window.dtc.deviceTypeCapture())
+        return { fromScript, fromLibrary: read() }
+      })
+      assert.ok(Object.keys(fromScript).length >= 5)
+      assert.deepEqual(fromScript, fromLibrary)
+    })
+
+    test('page: performance monitor sees a blocked main thread', async () => {
+      const result = await tab.evaluate(async () => {
+        const monitor = window.dtc.createPerformanceMonitor({
+          buffered: false,
+          minObservationMs: 0
+        })
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        // Block the main thread for 400 ms in a later task, as a slow page would.
+        setTimeout(() => {
+          const end = performance.now() + 400
+          while (performance.now() < end) {
+            // busy
+          }
+        }, 0)
+        await new Promise((resolve) => setTimeout(resolve, 700))
+        const observed = monitor.get()
+        monitor.stop()
+        return observed
+      })
+      if (name === 'chromium') {
+        assert.equal(result.supported, true)
+        assert.ok(result.longFrames >= 1, 'long frame recorded')
+        assert.ok(result.blockingRatio > 0.1, `ratio ${result.blockingRatio}`)
+        assert.equal(result.tier, 'low-end')
+      } else {
+        assert.equal(result.supported, false)
+        assert.equal(result.tier, 'unknown')
+      }
     })
 
     test('web worker: reads the user device, no screen or media queries', async () => {
