@@ -58,7 +58,7 @@
     "playwright": "^1.65.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "semantic-release": "^25.0.9",
+    "semantic-release": "^26.0.1",
     "ts-jest": "^29.4.15",
     "typescript": "~6.0",
     "vue": "^3.5.47"
