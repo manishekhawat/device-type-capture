@@ -1,0 +1,34 @@
+# TEMPORARY: resolves dependency changes into package-lock.json on a GitHub
+# runner (which can reach the npm registry) and commits the result back to
+# this branch. Removed again before the pull request is merged.
+name: Refresh lockfile (temporary)
+
+on:
+  push:
+    branches: [feat/roadmap-next]
+    paths: [.github/refresh-lockfile.sh]
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Resolve dependencies
+        run: bash .github/refresh-lockfile.sh
+      - name: Commit the result
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add package.json package-lock.json
+          git diff --cached --quiet && exit 0
+          git commit -m 'build: refresh toolchain and lockfile'
+          git push
