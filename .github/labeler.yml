@@ -1,0 +1,15 @@
+source:
+  - changed-files:
+      - any-glob-to-any-file: 'src/**'
+tests:
+  - changed-files:
+      - any-glob-to-any-file: ['src/tests/**', 'jest.config.js']
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ['**/*.md', 'examples/**']
+ci:
+  - changed-files:
+      - any-glob-to-any-file: '.github/**'
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file: ['package.json', 'package-lock.json']

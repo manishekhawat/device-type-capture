@@ -1,229 +1,134 @@
-interface NavigatorWithConnection extends Navigator {
-  connection: {
-    downlink: number | null;
-    effectiveType: string | null;
-    rtt: number | null;
-    saveData: boolean | null;
-    type?: any;
-  };
+import { buildClientInfo, buildResult } from './result.js'
+import { EMPTY_SIGNALS, signalsFromNavigator } from './signals.js'
+import type {
+  DeviceTypeCaptureOptions,
+  DeviceTypeCaptureResult,
+  NavigatorLike,
+  Runtime,
+  ScreenLike
+} from './types.js'
+
+interface GlobalLike {
+  window?: unknown
+  document?: unknown
+  navigator?: NavigatorLike
+  screen?: ScreenLike
+  WorkerGlobalScope?: unknown
 }
 
-function getCurrentTimestamp(): number {
-  return Date.now();
+const globals = (): GlobalLike => globalThis as unknown as GlobalLike
+
+/**
+ * Node 21+, Deno, Bun and edge runtimes all have a global `navigator`, but
+ * it describes the server. Only a page or a web worker describes the user.
+ */
+export const detectRuntime = (): Runtime => {
+  const g = globals()
+  if (g.window !== undefined && g.document !== undefined) return 'browser'
+  if (g.WorkerGlobalScope !== undefined) return 'worker'
+  return 'server'
 }
 
-function getClientInfo(): object {
-  if (typeof window !== "undefined") {
-    // Retrieve information about the client environment
-    const { userAgent, language, platform } = navigator;
-    const { width: screenWidth, height: screenHeight } = screen;
-    const browserName = getBrowserName();
-    const browserVersion = getBrowserVersion();
-    return {
-      userAgent,
-      language,
-      platform,
-      screenWidth,
-      screenHeight,
-      browserName,
-      browserVersion,
-    };
-  } else {
-    return {
-      node: true,
-      nodeVersion: process.version,
-    };
+const resolveNavigator = (
+  options: DeviceTypeCaptureOptions,
+  runtime: Runtime
+): NavigatorLike | undefined => {
+  if (options.navigator !== undefined) return options.navigator
+  return runtime === 'server' ? undefined : globals().navigator
+}
+
+/**
+ * Classify the current device and network. Safe to call anywhere: on the
+ * server it returns `unknown` tiers instead of throwing.
+ *
+ * @example
+ * const { tier, deviceTier, networkTier } = deviceTypeCapture()
+ * if (tier === 'low-end') loadLiteExperience()
+ */
+export const deviceTypeCapture = (
+  options: DeviceTypeCaptureOptions = {}
+): DeviceTypeCaptureResult => {
+  const runtime = detectRuntime()
+  const nav = resolveNavigator(options, runtime)
+  const signals = nav !== undefined ? signalsFromNavigator(nav) : EMPTY_SIGNALS
+  if (options.includeClientInfo !== true || nav === undefined) {
+    return buildResult(signals, runtime, options)
+  }
+  const screen =
+    options.screen ?? (runtime === 'browser' ? globals().screen : undefined)
+  const clientInfo = buildClientInfo({
+    userAgent: nav.userAgent,
+    language: nav.language,
+    userAgentData: nav.userAgentData,
+    screen
+  })
+  return buildResult(signals, runtime, options, clientInfo)
+}
+
+/**
+ * Call `listener` with a fresh result whenever the browser reports a
+ * network change. Returns a function that stops listening. Where the
+ * Network Information API is missing (Safari, Firefox, servers) the
+ * listener is never called.
+ */
+export const onNetworkChange = (
+  listener: (result: DeviceTypeCaptureResult) => void,
+  options: DeviceTypeCaptureOptions = {}
+): (() => void) => {
+  const connection = resolveNavigator(options, detectRuntime())?.connection
+  if (
+    connection === undefined ||
+    typeof connection.addEventListener !== 'function'
+  ) {
+    return () => undefined
+  }
+  const handler = (): void => {
+    listener(deviceTypeCapture(options))
+  }
+  connection.addEventListener('change', handler)
+  return () => {
+    connection.removeEventListener?.('change', handler)
   }
 }
 
-function getBrowserName(): string | object {
-  if (typeof window !== "undefined") {
-    // Retrieve the name of the current browser
-    const userAgent = navigator.userAgent;
-    switch (true) {
-      case userAgent.includes("Chrome"):
-        return "Chrome";
-      case userAgent.includes("Firefox"):
-        return "Firefox";
-      case userAgent.includes("Safari"):
-        return "Safari";
-      case userAgent.includes("Edge"):
-        return "Edge";
-      case /MSIE|Trident/.test(userAgent):
-        return "IE";
-      default:
-        return "Unknown";
-    }
-  } else {
-    return {
-      node: true,
-      nodeVersion: process.version,
-    };
-  }
-}
-
-function getBrowserVersion(): string | object {
-  // Retrieve the version of the current browser
-  if (typeof window !== "undefined") {
-    const userAgent = navigator.userAgent;
-    const regex = /(Chrome|Firefox|Safari|Edge|MSIE|Trident)\/([\d.]+)/;
-    const match = userAgent.match(regex);
-    return match != null ? match[2] : "Unknown";
-  } else {
-    return {
-      node: true,
-      nodeVersion: process.version,
-    };
-  }
-}
-
-function getNetworkInformation(): {
-  downlink: number | null;
-  effectiveType: string | null;
-  rtt: number | null;
-  saveData: boolean | null;
-  type?: any;
-} {
-  let networkInfo = {
-    downlink: null,
-    effectiveType: null,
-    rtt: null,
-    saveData: false,
-  };
-
-  const navigatorWithConnection = navigator as NavigatorWithConnection;
-  const connect = navigatorWithConnection?.connection;
-  const connectType = connect?.type;
-
-  if (navigatorWithConnection?.connection !== null) {
-    const connection = navigatorWithConnection?.connection;
-    networkInfo = {
-      // @ts-expect-error - downlink is not defined in the Navigator interface
-      downlink: connection?.downlink,
-      // @ts-expect-error - effectiveType is not defined in the Navigator interface
-      effectiveType: connection?.effectiveType,
-      // @ts-expect-error - rtt is not defined in the Navigator interface
-      rtt: connection?.rtt,
-      saveData: connection?.saveData ?? false,
-    };
-    // @ts-expect-error - downlink is not defined in the Navigator interface
-  } else if (navigatorWithConnection?.webkitConnection !== null) {
-    // Fallback for iOS devices
-    // @ts-expect-error - downlink is not defined in the Navigator interface
-    const connection = navigatorWithConnection?.webkitConnection;
-    networkInfo = {
-      downlink: connection?.downlink,
-      effectiveType: connection?.effectiveType,
-      rtt: connection?.rtt,
-      saveData: connection?.saveData,
-    };
-    // @ts-expect-error - downlink is not defined in the Navigator interface
-  } else if (navigatorWithConnection?.mozConnection !== null) {
-    // Fallback for Firefox
-    // @ts-expect-errors - downlink is not defined in the Navigator interface
-    const connection = navigatorWithConnection?.mozConnection;
-    networkInfo = {
-      downlink: connection?.downlink,
-      effectiveType: connection?.effectiveType,
-      rtt: connection?.rtt,
-      saveData: connection?.saveData,
-    };
-  } else if (connectType !== null) {
-    // Fallback for older versions of Chrome
-    networkInfo = {
-      downlink: null,
-      // @ts-expect-errors - effectiveType is not defined in the Navigator interface
-      effectiveType: navigatorWithConnection?.connection?.type,
-      rtt: null,
-      saveData: false,
-    };
-  } else {
-    // Fallback for other devices
-    networkInfo = {
-      downlink: null,
-      effectiveType: null,
-      rtt: null,
-      saveData: false,
-    };
-  }
-
-  return networkInfo;
-}
-
-export function deviceTypeCapture(): {
-  tier: string;
-  tierLevel: string;
-  clientInfo: object;
-  timestamp: number;
-  tierDetails: {
-    cpu: number;
-    ram: number;
-    connection: string | null;
-    connectionRTT: number | null;
-    connectionDownlink: number | null;
-    saveDataMode: boolean | null;
-  };
-} {
-  if (typeof window !== "undefined") {
-    const cpu = navigator?.hardwareConcurrency;
-    // @ts-expect-error - deviceMemory is not defined in the Navigator interface
-    const ram = navigator?.deviceMemory;
-    const connection = getNetworkInformation();
-    const clientInfo = getClientInfo();
-    const timestamp = getCurrentTimestamp();
-    let tier;
-    let tierLevel;
-
-    if (
-      (cpu <= 2 && ram <= 2) ||
-      // @ts-expect-error - downlink is not defined in the Navigator interface
-      (connection?.rtt >= 1000 &&
-        (connection?.effectiveType === "3g" ||
-          connection?.effectiveType === "2g" ||
-          connection?.effectiveType === "slow-2g"))
-    ) {
-      tier = "low-end";
-      tierLevel = "L";
-    } else if (
-      (cpu >= 4 && ram >= 6) ||
-      // @ts-expect-error - downlink is not defined in the Navigator interface
-      ((connection?.downlink >= 1 || connection?.rtt < 500) &&
-        connection?.effectiveType === "4g")
-    ) {
-      tier = "high-end";
-      tierLevel = "H";
-    } else {
-      tier = "mid-range";
-      tierLevel = "M";
-    }
-    return {
-      tier,
-      tierLevel,
-      timestamp,
-      clientInfo,
-      tierDetails: {
-        cpu,
-        ram,
-        connection: connection?.effectiveType,
-        connectionRTT: connection?.rtt,
-        connectionDownlink: connection?.downlink,
-        saveDataMode: connection?.saveData,
-      },
-    };
-  } else {
-    return {
-      tier: "unknown",
-      tierLevel: "unknown",
-      timestamp: getCurrentTimestamp(),
-      clientInfo: getClientInfo(),
-      tierDetails: {
-        cpu: 0,
-        ram: 0,
-        connection: null,
-        connectionRTT: null,
-        connectionDownlink: null,
-        saveDataMode: false,
-      },
-    };
-  }
-}
+export {
+  ACCEPT_CH,
+  deviceTypeCaptureFromHeaders,
+  signalsFromHeaders
+} from './headers.js'
+export {
+  DEFAULT_THRESHOLDS,
+  classifyDevice,
+  classifyNetwork,
+  classifySignals,
+  combineTiers
+} from './classify.js'
+export { detectBrowser, parseUserAgent } from './user-agent.js'
+export type { BrowserInfo } from './user-agent.js'
+export { signalsFromNavigator } from './signals.js'
+export type {
+  BrowserName,
+  Classification,
+  ClientInfo,
+  Confidence,
+  DeviceThresholds,
+  DeviceTypeCaptureOptions,
+  DeviceTypeCaptureResult,
+  EffectiveType,
+  HeaderGetter,
+  HeadersLike,
+  NavigatorLike,
+  NetworkInformationLike,
+  NetworkThresholds,
+  Platform,
+  Runtime,
+  ScreenLike,
+  Signals,
+  Thresholds,
+  ThresholdOverrides,
+  Tier,
+  TierDetails,
+  TierLevel,
+  UserAgentBrand,
+  UserAgentDataLike
+} from './types.js'

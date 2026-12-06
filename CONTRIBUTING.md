@@ -31,16 +31,18 @@ If you have a question about @techbana/device-type-capture (not a bug report) pl
     - `for (..) {`
     - `while (..) {`
     - `function(err) {`
-- Follow semantic versioning and release guidelines using semantic-release-cli and commit through git-cz
+- Follow semantic versioning and release guidelines: commit through `npm run commit` (git-cz) so semantic-release can version and publish automatically
 - Write tests and make sure they pass.
 - Write typings-tests if you modify the typescript-typings.
 
 ### Running the tests
 
-- Open a terminal and navigate to the root of the project
-- execute `npm install` to install the necessary dependencies
-- execute `npm run build` to build the code
-- execute `npm test` to run the tests
+- Use Node.js 20 or later.
+- Run `npm install`. This also installs the Git hooks (lint and format on commit; type check and tests on push).
+- `npm run build` builds the CommonJS and ES module outputs into `lib/`.
+- `npm test` runs the unit tests; `npm run test:coverage` also enforces the coverage threshold.
+- `npm run lint` and `npm run typecheck` run the same checks as CI.
+- Commit with `npm run commit` (or a [Conventional Commits](https://www.conventionalcommits.org/) message by hand). semantic-release uses these messages to pick the next version and write the release notes, so `fix:` makes a patch release, `feat:` a minor release, and a `BREAKING CHANGE:` footer a major release.
 
 ### Documentation
 
